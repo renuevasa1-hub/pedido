@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1f4e79">
+  <title>Pedido de materiales</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, Helvetica, sans-serif; margin: 0; background: #f2f5f9; color: #1d2733; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 12px 16px 40px; }
+    h1 { font-size: 22px; margin: 6px 0 12px; color: #1f4e79; }
+    h2 { font-size: 16px; margin: 0 0 10px; color: #1f4e79; }
+    .card { background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    label { display: block; font-size: 12px; font-weight: bold; color: #4a5868; margin-bottom: 4px; text-transform: uppercase; }
+    input, select { width: 100%; padding: 10px; font-size: 16px; border: 1px solid #c7d0db; border-radius: 6px; background: #fff; }
+    input:focus, select:focus { outline: 2px solid #9cc3ea; border-color: #2e75b6; }
+    .ayuda { font-size: 13px; color: #5b6878; margin: 6px 0 0; }
+    .linea { border-left: 4px solid #2e75b6; }
+    .linea-cab { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .linea-num { font-weight: bold; color: #1f4e79; }
+    .grid { display: grid; grid-template-columns: 2.4fr 0.8fr 1fr 1.6fr 1.1fr; gap: 10px; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .full { grid-column: 1 / -1; } }
+    .err { color: #b3261e; font-size: 12px; margin-top: 4px; }
+    .invalido { border-color: #b3261e !important; background: #fff6f5; }
+    button { font-size: 15px; padding: 11px 16px; border-radius: 6px; border: none; cursor: pointer; }
+    .btn-sec { background: #e3ebf5; color: #1f4e79; }
+    .btn-pri { background: #1f4e79; color: #fff; font-weight: bold; }
+    .btn-x { background: transparent; color: #b3261e; padding: 4px 8px; font-size: 13px; }
+    .acciones { display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+    #msg { margin: 12px 0; padding: 12px; border-radius: 6px; display: none; white-space: pre-line; }
+    #msg.ok { display: block; background: #e6f4ea; color: #1e6b34; }
+    #msg.aviso { display: block; background: #fff4d6; color: #6b4e00; }
+    #msg.error { display: block; background: #fde8e6; color: #8c1d18; }
+    .estado { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+              padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
+    .estado.on { background: #e6f4ea; color: #1e6b34; }
+    .estado.off { background: #fde8e6; color: #8c1d18; }
+    .estado button { padding: 7px 12px; font-size: 13px; }
+    .pend { border-top: 1px solid #e5e9ef; padding: 8px 0; font-size: 14px; }
+    .pend:first-of-type { border-top: none; }
+    .pend small { color: #5b6878; }
+    .rechazado { color: #8c1d18; }
+    #cargando { text-align: center; padding: 40px; color: #5b6878; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Pedido de materiales</h1>
+
+  <div id="estado" class="estado">
+    <span id="estadoTxt">…</span>
+    <button type="button" class="btn-sec" id="btnSync">Sincronizar ahora</button>
+  </div>
+
+  <div id="cargando">Cargando…</div>
+
+  <div id="app" style="display:none">
+    <div class="card">
+      <label for="solicita">Solicita</label>
+      <select id="solicita"><option value="">— Elegí tu nombre —</option></select>
+      <p class="ayuda">Cargá <b>un solo material por línea</b>. Funciona sin señal: el pedido queda guardado
+        en el teléfono y se envía solo cuando vuelve la conexión.</p>
+    </div>
+
+    <div id="lineas"></div>
+
+    <div class="acciones">
+      <button type="button" class="btn-sec" id="btnAgregar">+ Agregar línea</button>
+      <button type="button" class="btn-pri" id="btnGuardar">Guardar pedido</button>
+    </div>
+    <div id="msg"></div>
+
+    <div class="card" id="cardPend" style="display:none">
+      <h2>Pedidos guardados en este teléfono (sin enviar)</h2>
+      <div id="listaPend"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  /* ================== CONFIGURACIÓN ================== */
+  // URL de la implementación de Apps Script (termina en /exec)
+   var API_URL = 'https://script.google.com/macros/s/....../exec';   ← tu URL del paso 8
+   var CLAVE = 'pedidos-e8aa931dbf98';
+  /* =================================================== */
+
+  var K_DATOS = 'pm_datos', K_COLA = 'pm_cola', K_NOMBRE = 'pm_solicita';
+  var VARIOS = /[;+\n\r]|\s(y|e)\s|(^|\D),|,(\D|$)/i;   // mismo criterio que el servidor
+  var DATOS = null, formListo = false, sincronizando = false;
+
+  // ---------- Guardado local ----------
+  function leer(k, def) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
+  function escribir(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  function leerCola() { return leer(K_COLA, []); }
+
+  // ---------- Utilidades ----------
+  function hoyISO() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function nuevoId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'p-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fechaCorta(iso) {
+    var d = new Date(iso);
+    return d.toLocaleDateString('es-AR') + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  }
+  function fetchConTiempo(url, opciones, ms) {
+    var ctrl = new AbortController();
+    var t = setTimeout(function () { ctrl.abort(); }, ms || 20000);
+    opciones = opciones || {};
+    opciones.signal = ctrl.signal;
+    return fetch(url, opciones).finally(function () { clearTimeout(t); });
+  }
+
+  // ---------- Inicio ----------
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+
+  DATOS = leer(K_DATOS, null);
+  if (DATOS) armarFormulario();
+  else document.getElementById('cargando').textContent =
+    'La primera vez necesitás conexión para descargar la lista de técnicos y unidades…';
+
+  renderEstado();
+  sincronizar();
+  window.addEventListener('online', sincronizar);
+  window.addEventListener('offline', renderEstado);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) sincronizar(); });
+  setInterval(function () { if (leerCola().some(esPendiente)) sincronizar(); }, 60000);
+
+  function armarFormulario() {
+    if (formListo) return;
+    formListo = true;
+    var sel = document.getElementById('solicita');
+    DATOS.tecnicos.forEach(function (t) {
+      var o = document.createElement('option'); o.value = t; o.textContent = t; sel.appendChild(o);
+    });
+    var g = leer(K_NOMBRE, '');
+    if (g && DATOS.tecnicos.indexOf(g) >= 0) sel.value = g;
+    sel.addEventListener('change', function () { escribir(K_NOMBRE, sel.value); });
+
+    agregarLinea();
+    document.getElementById('cargando').style.display = 'none';
+    document.getElementById('app').style.display = 'block';
+  }
+
+  // ---------- Líneas ----------
+  function agregarLinea() {
+    var cont = document.getElementById('lineas');
+    var filas = cont.querySelectorAll('.linea');
+    if (filas.length >= DATOS.maxLineas) { mostrar('error', 'Máximo ' + DATOS.maxLineas + ' líneas por pedido.'); return; }
+
+    var previa = filas[filas.length - 1];
+    var servPrev = previa ? previa.querySelector('.f-servicio').value : '';
+    var fechaPrev = previa ? previa.querySelector('.f-fecha').value : '';
+
+    var opciones = '<option value="">—</option>' + DATOS.unidades.map(function (u) {
+      return '<option value="' + esc(u) + '">' + esc(u) + '</option>';
+    }).join('');
+
+    var div = document.createElement('div');
+    div.className = 'card linea';
+    div.innerHTML =
+      '<div class="linea-cab"><span class="linea-num"></span>' +
+      '<button type="button" class="btn-x">✕ Quitar</button></div>' +
+      '<div class="grid">' +
+        '<div class="full"><label>Material</label><input class="f-material" maxlength="120" autocomplete="off" placeholder="Ej: Cable unipolar 2,5 mm²">' +
+          '<div class="err e-material"></div></div>' +
+        '<div><label>Cantidad</label><input class="f-cantidad" type="number" min="0.01" step="any" inputmode="decimal">' +
+          '<div class="err e-cantidad"></div></div>' +
+        '<div><label>Unidad</label><select class="f-unidad">' + opciones + '</select>' +
+          '<div class="err e-unidad"></div></div>' +
+        '<div class="full"><label>Servicio / Cliente</label><input class="f-servicio" maxlength="120" value="' + esc(servPrev) + '">' +
+          '<div class="err e-servicio"></div></div>' +
+        '<div class="full"><label>Fecha estimada de uso</label><input class="f-fecha" type="date" min="' + hoyISO() + '" value="' + esc(fechaPrev) + '">' +
+          '<div class="err e-fecha"></div></div>' +
+      '</div>';
+
+    div.querySelector('.btn-x').addEventListener('click', function () {
+      if (document.querySelectorAll('.linea').length === 1) { limpiarLinea(div); return; }
+      div.remove(); numerar();
+    });
+    div.querySelector('.f-material').addEventListener('input', function () {
+      var m = this.value.trim();
+      marcar(div, 'material', VARIOS.test(m) ? 'Un solo material por línea. Sacá las comas (salvo decimales como 2,5), "y", "+" o ";" y usá otra línea.' : '');
+    });
+    ['cantidad', 'unidad', 'servicio', 'fecha'].forEach(function (c) {
+      var el = div.querySelector('.f-' + c);
+      ['input', 'change'].forEach(function (ev) {
+        el.addEventListener(ev, function () { if (el.classList.contains('invalido')) marcar(div, c, ''); });
+      });
+    });
+
+    cont.appendChild(div);
+    numerar();
+    div.querySelector('.f-material').focus();
+  }
+
+  function limpiarLinea(div) {
+    div.querySelectorAll('input').forEach(function (i) { i.value = ''; i.classList.remove('invalido'); });
+    div.querySelector('select').value = '';
+    div.querySelectorAll('.err').forEach(function (e) { e.textContent = ''; });
+  }
+
+  function numerar() {
+    document.querySelectorAll('.linea').forEach(function (d, i) {
+      d.querySelector('.linea-num').textContent = 'Línea ' + (i + 1);
+    });
+  }
+
+  function marcar(div, campo, msg) {
+    div.querySelector('.f-' + campo).classList.toggle('invalido', !!msg);
+    div.querySelector('.e-' + campo).textContent = msg || '';
+    return !msg;
+  }
+
+  function validarLinea(div) {
+    var hoy = hoyISO();
+    var mat = div.querySelector('.f-material').value.trim();
+    var cant = parseFloat(div.querySelector('.f-cantidad').value);
+    var uni = div.querySelector('.f-unidad').value;
+    var serv = div.querySelector('.f-servicio').value.trim();
+    var fecha = div.querySelector('.f-fecha').value;
+    var ok = true;
+    ok = marcar(div, 'material', !mat ? 'Ingresá el material.' :
+      VARIOS.test(mat) ? 'Un solo material por línea. Sacá las comas (salvo decimales como 2,5), "y", "+" o ";" y usá otra línea.' : '') && ok;
+    ok = marcar(div, 'cantidad', cant > 0 ? '' : 'Cantidad mayor a 0.') && ok;
+    ok = marcar(div, 'unidad', uni ? '' : 'Elegí la unidad.') && ok;
+    ok = marcar(div, 'servicio', serv ? '' : 'Ingresá el servicio o cliente.') && ok;
+    ok = marcar(div, 'fecha', !fecha ? 'Elegí la fecha.' : fecha < hoy ? 'No puede ser anterior a hoy.' : '') && ok;
+    return ok;
+  }
+
+  function mostrar(tipo, texto) {
+    var m = document.getElementById('msg');
+    m.className = tipo; m.textContent = texto;
+    m.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // ---------- Guardar pedido (siempre primero en el teléfono) ----------
+  function guardar() {
+    var sel = document.getElementById('solicita');
+    var divs = Array.prototype.slice.call(document.querySelectorAll('.linea'));
+    var todoOk = true;
+    if (!sel.value) { sel.classList.add('invalido'); todoOk = false; } else { sel.classList.remove('invalido'); }
+    divs.forEach(function (d) { if (!validarLinea(d)) todoOk = false; });
+    if (!todoOk) { mostrar('error', 'Revisá los campos marcados en rojo.'); return; }
+
+    var pedido = {
+      id: nuevoId(),
+      creadoEn: new Date().toISOString(),
+      solicita: sel.value,
+      lineas: divs.map(function (d) {
+        return {
+          material: d.querySelector('.f-material').value.trim(),
+          cantidad: d.querySelector('.f-cantidad').value,
+          unidad: d.querySelector('.f-unidad').value,
+          servicio: d.querySelector('.f-servicio').value.trim(),
+          fechaUso: d.querySelector('.f-fecha').value
+        };
+      })
+    };
+
+    var cola = leerCola();
+    cola.push(pedido);
+    if (!escribir(K_COLA, cola)) { mostrar('error', 'No se pudo guardar en el teléfono (memoria llena).'); return; }
+
+    document.getElementById('lineas').innerHTML = '';
+    agregarLinea();
+    mostrar(navigator.onLine ? 'ok' : 'aviso', navigator.onLine
+      ? '✔ Pedido guardado. Enviando…'
+      : '✔ Pedido guardado en el teléfono (' + pedido.lineas.length + ' material/es).\nSe enviará solo cuando haya conexión.');
+    renderEstado();
+    sincronizar();
+  }
+
+  // ---------- Sincronización ----------
+  function esPendiente(p) { return !p.rechazado; }
+
+  async function sincronizar() {
+    renderEstado();
+    if (sincronizando || !navigator.onLine) return;
+    sincronizando = true;
+    renderEstado();
+    try {
+      // 1) Actualizar listas de técnicos y unidades
+      try {
+        var r = await fetchConTiempo(API_URL + '?action=datos&clave=' + encodeURIComponent(CLAVE));
+        var d = await r.json();
+        if (d.ok) {
+          DATOS = { tecnicos: d.tecnicos, unidades: d.unidades, maxLineas: d.maxLineas };
+          escribir(K_DATOS, DATOS);
+          armarFormulario();
+        }
+      } catch (e) { /* sin conexión real: se sigue con lo guardado */ }
+
+      // 2) Enviar pedidos pendientes, de a uno
+      var enviados = 0;
+      var cola = leerCola();
+      for (var i = 0; i < cola.length; i++) {
+        var p = cola[i];
+        if (!esPendiente(p)) continue;
+        var res;
+        try {
+          var resp = await fetchConTiempo(API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ clave: CLAVE, pedido: p })
+          }, 30000);
+          res = await resp.json();
+        } catch (e) { break; }               // se cortó la conexión: se reintenta más tarde
+        if (res.ok) {
+          quitarDeCola(p.id);
+          enviados++;
+        } else if (res.reintentar) {
+          break;                             // error temporal del servidor
+        } else {
+          marcarRechazado(p.id, res.errores || ['Rechazado por el servidor.']);
+        }
+      }
+      if (enviados) mostrar('ok', '✔ ' + enviados + ' pedido(s) enviado(s) a la planilla.');
+    } finally {
+      sincronizando = false;
+      renderEstado();
+    }
+  }
+
+  function quitarDeCola(id) {
+    escribir(K_COLA, leerCola().filter(function (p) { return p.id !== id; }));
+  }
+  function marcarRechazado(id, errores) {
+    escribir(K_COLA, leerCola().map(function (p) {
+      if (p.id === id) { p.rechazado = true; p.errores = errores; }
+      return p;
+    }));
+  }
+  function reintentar(id) {
+    escribir(K_COLA, leerCola().map(function (p) {
+      if (p.id === id) { delete p.rechazado; delete p.errores; }
+      return p;
+    }));
+    sincronizar();
+  }
+  function eliminar(id) {
+    if (confirm('¿Eliminar este pedido del teléfono? No se enviará.')) { quitarDeCola(id); renderEstado(); }
+  }
+
+  // ---------- Pantalla de estado ----------
+  function renderEstado() {
+    var cola = leerCola();
+    var pend = cola.filter(esPendiente).length;
+    var rech = cola.length - pend;
+    var est = document.getElementById('estado');
+    var txt = navigator.onLine ? '🟢 Con conexión' : '🔴 Sin conexión';
+    if (sincronizando) txt += ' · Enviando…';
+    else if (pend) txt += ' · ' + pend + ' pedido(s) esperando envío';
+    else txt += ' · Todo enviado';
+    if (rech) txt += ' · ⚠ ' + rech + ' rechazado(s)';
+    est.className = 'estado ' + (navigator.onLine ? 'on' : 'off');
+    document.getElementById('estadoTxt').textContent = txt;
+
+    var card = document.getElementById('cardPend');
+    var lista = document.getElementById('listaPend');
+    card.style.display = cola.length ? 'block' : 'none';
+    lista.innerHTML = cola.map(function (p) {
+      var mats = p.lineas.map(function (l) { return esc(l.cantidad + ' ' + l.unidad + ' – ' + l.material); }).join('<br>');
+      var extra = p.rechazado
+        ? '<div class="rechazado">⚠ ' + esc((p.errores || []).join(' ')) + '</div>' +
+          '<button type="button" class="btn-sec" onclick="reintentar(\'' + p.id + '\')">Reintentar</button> ' +
+          '<button type="button" class="btn-x" onclick="eliminar(\'' + p.id + '\')">Eliminar</button>'
+        : '';
+      return '<div class="pend"><small>' + fechaCorta(p.creadoEn) + ' · ' + esc(p.solicita) + '</small><br>' + mats + extra + '</div>';
+    }).join('');
+  }
+
+  document.getElementById('btnAgregar').addEventListener('click', agregarLinea);
+  document.getElementById('btnGuardar').addEventListener('click', guardar);
+  document.getElementById('btnSync').addEventListener('click', sincronizar);
+</script>
+</body>
+</html>
