@@ -44,6 +44,10 @@
     .pend:first-of-type { border-top: none; }
     .pend small { color: #5b6878; }
     .rechazado { color: #8c1d18; }
+    .foto-box { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .foto-box img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid #c7d0db; }
+    .foto-box .btn-sec { padding: 9px 14px; }
+    .foto-nota { font-size: 12px; color: #5b6878; }
     #cargando { text-align: center; padding: 40px; color: #5b6878; }
   </style>
 </head>
@@ -85,7 +89,8 @@
   /* ================== CONFIGURACIÓN ================== */
   // URL de la implementación de Apps Script (termina en /exec)
   var API_URL = 'https://script.google.com/macros/s/AKfycbx8niJLwf6T_ybeKMGYzb3LdFTLZnlpIxHvggaHgLhgvb4gt3IygyJfhuH2B3iU67sK/exec';
-    var CLAVE = 'pedidos-e8aa931dbf98';
+  // Debe ser igual a CONFIG.CLAVE_APP en Code.gs
+  var CLAVE = 'pedidos-e8aa931dbf98';
   /* =================================================== */
 
   var K_DATOS = 'pm_datos', K_COLA = 'pm_cola', K_NOMBRE = 'pm_solicita';
@@ -186,7 +191,29 @@
           '<div class="err e-servicio"></div></div>' +
         '<div class="full"><label>Fecha estimada de uso</label><input class="f-fecha" type="date" min="' + hoyISO() + '" value="' + esc(fechaPrev) + '">' +
           '<div class="err e-fecha"></div></div>' +
+        '<div class="full"><label>Foto (opcional)</label><div class="foto-box">' +
+          '<input type="file" accept="image/*" class="f-foto" hidden>' +
+          '<button type="button" class="btn-sec btn-foto">📷 Agregar foto</button>' +
+          '<img class="foto-prev" alt="Foto del material" hidden>' +
+          '<button type="button" class="btn-x btn-sin-foto" hidden>✕ Quitar foto</button>' +
+          '<span class="foto-nota"></span>' +
+        '</div></div>' +
       '</div>';
+
+    var inFoto = div.querySelector('.f-foto');
+    var nota = div.querySelector('.foto-nota');
+    div.querySelector('.btn-foto').addEventListener('click', function () { inFoto.click(); });
+    inFoto.addEventListener('change', function () {
+      var file = inFoto.files && inFoto.files[0];
+      inFoto.value = '';
+      if (!file) return;
+      nota.textContent = 'Procesando foto…';
+      achicarFoto(file, function (err, dataUrl) {
+        if (err) { nota.textContent = 'No se pudo leer la foto. Probá con otra.'; return; }
+        ponerFoto(div, dataUrl);
+      });
+    });
+    div.querySelector('.btn-sin-foto').addEventListener('click', function () { ponerFoto(div, ''); });
 
     div.querySelector('.btn-x').addEventListener('click', function () {
       if (document.querySelectorAll('.linea').length === 1) { limpiarLinea(div); return; }
@@ -212,6 +239,35 @@
     div.querySelectorAll('input').forEach(function (i) { i.value = ''; i.classList.remove('invalido'); });
     div.querySelector('select').value = '';
     div.querySelectorAll('.err').forEach(function (e) { e.textContent = ''; });
+    ponerFoto(div, '');
+  }
+
+  // ---------- Fotos ----------
+  // Achica la foto (máx. 1280 px, JPEG) para que pese ~150–300 KB
+  function achicarFoto(file, cb) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var max = 1280, w = img.naturalWidth, h = img.naturalHeight;
+      var k = Math.min(1, max / Math.max(w, h));
+      var c = document.createElement('canvas');
+      c.width = Math.round(w * k); c.height = Math.round(h * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      try { cb(null, c.toDataURL('image/jpeg', 0.7)); } catch (e) { cb(e); }
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); cb(new Error('imagen inválida')); };
+    img.src = url;
+  }
+
+  function ponerFoto(div, dataUrl) {
+    div._foto = dataUrl || '';
+    var prev = div.querySelector('.foto-prev');
+    prev.hidden = !dataUrl;
+    if (dataUrl) prev.src = dataUrl; else prev.removeAttribute('src');
+    div.querySelector('.btn-sin-foto').hidden = !dataUrl;
+    div.querySelector('.btn-foto').textContent = dataUrl ? '📷 Cambiar foto' : '📷 Agregar foto';
+    div.querySelector('.foto-nota').textContent = dataUrl ? Math.round(dataUrl.length * 0.75 / 1024) + ' KB' : '';
   }
 
   function numerar() {
@@ -268,14 +324,19 @@
           cantidad: d.querySelector('.f-cantidad').value,
           unidad: d.querySelector('.f-unidad').value,
           servicio: d.querySelector('.f-servicio').value.trim(),
-          fechaUso: d.querySelector('.f-fecha').value
+          fechaUso: d.querySelector('.f-fecha').value,
+          foto: d._foto || ''
         };
       })
     };
 
     var cola = leerCola();
     cola.push(pedido);
-    if (!escribir(K_COLA, cola)) { mostrar('error', 'No se pudo guardar en el teléfono (memoria llena).'); return; }
+    if (!escribir(K_COLA, cola)) {
+      mostrar('error', 'No hay más espacio en el teléfono para guardar este pedido con fotos.\n' +
+        'Enviá los pedidos pendientes cuando tengas señal, o quitá alguna foto.');
+      return;
+    }
 
     document.getElementById('lineas').innerHTML = '';
     agregarLinea();
@@ -318,7 +379,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify({ clave: CLAVE, pedido: p })
-          }, 30000);
+          }, p.lineas.some(function (l) { return l.foto; }) ? 120000 : 30000);
           res = await resp.json();
         } catch (e) { break; }               // se cortó la conexión: se reintenta más tarde
         if (res.ok) {
@@ -375,7 +436,7 @@
     var lista = document.getElementById('listaPend');
     card.style.display = cola.length ? 'block' : 'none';
     lista.innerHTML = cola.map(function (p) {
-      var mats = p.lineas.map(function (l) { return esc(l.cantidad + ' ' + l.unidad + ' – ' + l.material); }).join('<br>');
+      var mats = p.lineas.map(function (l) { return esc(l.cantidad + ' ' + l.unidad + ' – ' + l.material) + (l.foto ? ' 📷' : ''); }).join('<br>');
       var extra = p.rechazado
         ? '<div class="rechazado">⚠ ' + esc((p.errores || []).join(' ')) + '</div>' +
           '<button type="button" class="btn-sec" onclick="reintentar(\'' + p.id + '\')">Reintentar</button> ' +

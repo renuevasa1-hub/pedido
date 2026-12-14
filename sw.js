@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra sin conexión.
 // Si cambiás index.html, subí el número de versión para forzar la actualización.
-const CACHE = 'pedidos-materiales-v1';
+const CACHE = 'pedidos-materiales-v2';
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
