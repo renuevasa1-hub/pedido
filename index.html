@@ -192,25 +192,29 @@
         '<div class="full"><label>Fecha estimada de uso</label><input class="f-fecha" type="date" min="' + hoyISO() + '" value="' + esc(fechaPrev) + '">' +
           '<div class="err e-fecha"></div></div>' +
         '<div class="full"><label>Foto (opcional)</label><div class="foto-box">' +
-          '<input type="file" accept="image/*" class="f-foto" hidden>' +
-          '<button type="button" class="btn-sec btn-foto">📷 Agregar foto</button>' +
+          '<input type="file" accept="image/*" capture="environment" class="f-camara" hidden>' +
+          '<input type="file" accept="image/*" class="f-galeria" hidden>' +
+          '<button type="button" class="btn-sec btn-camara">📷 Sacar foto</button>' +
+          '<button type="button" class="btn-sec btn-galeria">🖼 Galería</button>' +
           '<img class="foto-prev" alt="Foto del material" hidden>' +
           '<button type="button" class="btn-x btn-sin-foto" hidden>✕ Quitar foto</button>' +
           '<span class="foto-nota"></span>' +
         '</div></div>' +
       '</div>';
 
-    var inFoto = div.querySelector('.f-foto');
     var nota = div.querySelector('.foto-nota');
-    div.querySelector('.btn-foto').addEventListener('click', function () { inFoto.click(); });
-    inFoto.addEventListener('change', function () {
-      var file = inFoto.files && inFoto.files[0];
-      inFoto.value = '';
-      if (!file) return;
-      nota.textContent = 'Procesando foto…';
-      achicarFoto(file, function (err, dataUrl) {
-        if (err) { nota.textContent = 'No se pudo leer la foto. Probá con otra.'; return; }
-        ponerFoto(div, dataUrl);
+    [['.btn-camara', '.f-camara'], ['.btn-galeria', '.f-galeria']].forEach(function (par) {
+      var inFoto = div.querySelector(par[1]);
+      div.querySelector(par[0]).addEventListener('click', function () { inFoto.click(); });
+      inFoto.addEventListener('change', function () {
+        var file = inFoto.files && inFoto.files[0];
+        inFoto.value = '';
+        if (!file) return;
+        nota.textContent = 'Procesando foto…';
+        achicarFoto(file, function (err, dataUrl) {
+          if (err) { nota.textContent = 'No se pudo leer la foto. Probá con otra.'; return; }
+          ponerFoto(div, dataUrl);
+        });
       });
     });
     div.querySelector('.btn-sin-foto').addEventListener('click', function () { ponerFoto(div, ''); });
@@ -266,7 +270,7 @@
     prev.hidden = !dataUrl;
     if (dataUrl) prev.src = dataUrl; else prev.removeAttribute('src');
     div.querySelector('.btn-sin-foto').hidden = !dataUrl;
-    div.querySelector('.btn-foto').textContent = dataUrl ? '📷 Cambiar foto' : '📷 Agregar foto';
+    div.querySelector('.btn-camara').textContent = dataUrl ? '📷 Otra foto' : '📷 Sacar foto';
     div.querySelector('.foto-nota').textContent = dataUrl ? Math.round(dataUrl.length * 0.75 / 1024) + ' KB' : '';
   }
 
