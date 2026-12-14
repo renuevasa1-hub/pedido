@@ -1,7 +1,7 @@
 // Guarda la app en el teléfono para que abra sin conexión.
 // Con señal siempre busca la versión más nueva de la página; sin señal usa la guardada.
-const CACHE = 'pedidos-materiales-v4';
-const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = 'pedidos-materiales-v5';
+const ARCHIVOS = ['./', './index.html', './manifest.json', './icono-renueva-192.png', './icono-renueva-512.png'];
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' evita copiar una versión vieja que el navegador tenga en memoria

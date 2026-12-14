@@ -1,14 +1,16 @@
 {
-  "name": "Pedido de materiales",
-  "short_name": "Pedidos",
+  "name": "Pedidos de materiales - Renueva",
+  "short_name": "Pedidos Renueva",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f2f5f9",
+  "background_color": "#ffffff",
   "theme_color": "#1f4e79",
   "lang": "es-AR",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "icono-renueva-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icono-renueva-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icono-renueva-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icono-renueva-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
