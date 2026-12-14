@@ -29,6 +29,7 @@
     button { font-size: 15px; padding: 11px 16px; border-radius: 6px; border: none; cursor: pointer; }
     .btn-sec { background: #e3ebf5; color: #1f4e79; }
     .btn-pri { background: #1f4e79; color: #fff; font-weight: bold; }
+    .btn-pri:disabled { background: #8aa1b8; cursor: default; }
     .btn-x { background: transparent; color: #b3261e; padding: 4px 8px; font-size: 13px; }
     .acciones { display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
     #msg { margin: 12px 0; padding: 12px; border-radius: 6px; display: none; white-space: pre-line; }
@@ -48,6 +49,21 @@
     .foto-box img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid #c7d0db; }
     .foto-box .btn-sec { padding: 9px 14px; }
     .foto-nota { font-size: 12px; color: #5b6878; }
+    .tabs { display: flex; gap: 6px; margin: 0 0 12px; }
+    .tab { flex: 1; background: #e3ebf5; color: #1f4e79; font-weight: bold; }
+    .tab.on { background: #1f4e79; color: #fff; }
+    .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: bold; white-space: nowrap; }
+    .item { display: flex; gap: 12px; align-items: flex-start; border-top: 1px solid #e5e9ef; padding: 10px 0; }
+    .item:first-child { border-top: none; }
+    .item .det { flex: 1; min-width: 0; }
+    .item .mat { font-weight: bold; }
+    .item .sub { font-size: 13px; color: #5b6878; margin-top: 2px; }
+    .item .der { text-align: right; }
+    .resumen { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .resumen span { background: #f2f5f9; border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+    .resumen b { font-size: 18px; display: block; color: #1f4e79; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
     #cargando { text-align: center; padding: 40px; color: #5b6878; }
   </style>
 </head>
@@ -66,10 +82,16 @@
     <div class="card">
       <label for="solicita">Solicita</label>
       <select id="solicita"><option value="">— Elegí tu nombre —</option></select>
-      <p class="ayuda">Cargá <b>un solo material por línea</b>. Funciona sin señal: el pedido queda guardado
-        en el teléfono y se envía solo cuando vuelve la conexión.</p>
     </div>
 
+    <div class="tabs">
+      <button type="button" class="tab on" id="tabNuevo">Nuevo pedido</button>
+      <button type="button" class="tab" id="tabMis">Mis pedidos</button>
+    </div>
+
+    <div id="vistaNuevo">
+    <p class="ayuda" style="margin:0 0 10px">Cargá <b>un solo material por línea</b>. Funciona sin señal: el pedido queda guardado
+      en el teléfono y se envía solo cuando vuelve la conexión.</p>
     <div id="lineas"></div>
 
     <div class="acciones">
@@ -81,6 +103,45 @@
     <div class="card" id="cardPend" style="display:none">
       <h2>Pedidos guardados en este teléfono (sin enviar)</h2>
       <div id="listaPend"></div>
+    </div>
+    </div>
+
+    <div id="vistaMis" hidden>
+      <div class="card" id="misAviso" hidden></div>
+
+      <div class="card" id="misLogin" hidden>
+        <label for="pin">PIN de <span id="misNombre"></span></label>
+        <input id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off">
+        <div class="err" id="pinErr"></div>
+        <p class="ayuda">Solo vos podés ver tus pedidos. El PIN te lo da administración; el teléfono lo recuerda.</p>
+        <button type="button" class="btn-pri" id="btnVerMis" style="margin-top:8px">Ver mis pedidos</button>
+      </div>
+
+      <div id="misPanel" hidden>
+        <div class="card">
+          <div class="resumen" id="misResumen"></div>
+          <div class="grid2">
+            <div><label for="fServicio">Servicio / Cliente</label><select id="fServicio"></select></div>
+            <div><label for="fEstado">Estado</label>
+              <select id="fEstado">
+                <option value="todos">Todos</option>
+                <option value="pend">Pendientes</option>
+                <option value="entr">Entregados</option>
+                <option value="otro">No aprobados / Devueltos</option>
+                <option value="local">Sin enviar</option>
+              </select></div>
+          </div>
+          <div class="acciones" style="margin-top:10px;align-items:center">
+            <span class="ayuda" id="misAct" style="margin:0"></span>
+            <span>
+              <button type="button" class="btn-sec" id="btnActualizar">Actualizar</button>
+              <button type="button" class="btn-x" id="btnSalirPin">Salir</button>
+            </span>
+          </div>
+        </div>
+
+        <div class="card" id="misLista"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -396,6 +457,7 @@
         }
       }
       if (enviados) mostrar('ok', '✔ ' + enviados + ' pedido(s) enviado(s) a la planilla.');
+      if (enviados && vistaMisAbierta() && !document.getElementById('misPanel').hidden) cargarMis();
     } finally {
       sincronizando = false;
       renderEstado();
@@ -420,6 +482,153 @@
   }
   function eliminar(id) {
     if (confirm('¿Eliminar este pedido del teléfono? No se enviará.')) { quitarDeCola(id); renderEstado(); }
+  }
+
+  // ---------- Mis pedidos ----------
+  var K_PIN = 'pm_pin_', K_MIS = 'pm_mis_';
+  var MIS = [], misT = '', misCargando = false, misMsg = '';
+  var GRUPO = { '': 'pend', 'En proceso': 'pend', 'Preparado': 'pend', 'Sin STOCK': 'pend',
+    'Entregado': 'entr', 'ENTREGA PARCIAL': 'entr', 'NO APROBADO': 'otro', 'DEVUELTO': 'otro' };
+  var COLOR = { '': ['#e3e8ee', '#3b4652'], 'En proceso': ['#FFE08A', '#5C4300'], 'Preparado': ['#6FF0C2', '#00382A'],
+    'Entregado': ['#3FDD5A', '#002B0A'], 'Sin STOCK': ['#FF4467', '#3D0010'], 'NO APROBADO': ['#EFA8F7', '#3A0045'],
+    'DEVUELTO': ['#B00000', '#ffffff'], 'ENTREGA PARCIAL': ['#1558B0', '#ffffff'], 'Sin enviar': ['#fff4d6', '#6b4e00'] };
+
+  function nombreActual() { return document.getElementById('solicita').value; }
+  function vistaMisAbierta() { return !document.getElementById('vistaMis').hidden; }
+  function fechaDia(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
+  function chip(estado) {
+    var c = COLOR[estado] || COLOR[''];
+    return '<span class="chip" style="background:' + c[0] + ';color:' + c[1] + '">' + esc(estado || 'Pendiente') + '</span>';
+  }
+
+  function mostrarVista(v) {
+    document.getElementById('vistaNuevo').hidden = v !== 'nuevo';
+    document.getElementById('vistaMis').hidden = v !== 'mis';
+    document.getElementById('tabNuevo').classList.toggle('on', v === 'nuevo');
+    document.getElementById('tabMis').classList.toggle('on', v === 'mis');
+    if (v === 'mis') abrirMis();
+  }
+
+  function abrirMis() {
+    var n = nombreActual();
+    var aviso = document.getElementById('misAviso');
+    document.getElementById('misLogin').hidden = true;
+    document.getElementById('misPanel').hidden = true;
+    MIS = []; misT = ''; misMsg = '';
+    if (!n) { aviso.textContent = 'Primero elegí tu nombre en "Solicita".'; aviso.hidden = false; return; }
+    aviso.hidden = true;
+    if (!leer(K_PIN + n, '')) { pedirPin(''); return; }
+    var guardado = leer(K_MIS + n, null);
+    if (guardado) { MIS = guardado.pedidos || []; misT = guardado.t || ''; }
+    document.getElementById('misPanel').hidden = false;
+    renderMis();
+    cargarMis();
+  }
+
+  function pedirPin(error) {
+    document.getElementById('misPanel').hidden = true;
+    document.getElementById('misLogin').hidden = false;
+    document.getElementById('misNombre').textContent = nombreActual();
+    document.getElementById('pinErr').textContent = error || '';
+    document.getElementById('pin').value = '';
+  }
+
+  async function postApi(datos, ms) {
+    var r = await fetchConTiempo(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ clave: CLAVE }, datos))
+    }, ms || 30000);
+    return r.json();
+  }
+
+  async function cargarMis(pinNuevo) {
+    var n = nombreActual();
+    if (!n || misCargando) return;
+    var pin = pinNuevo || leer(K_PIN + n, '');
+    if (!navigator.onLine) {
+      if (pinNuevo) { document.getElementById('pinErr').textContent = 'Necesitás conexión para entrar la primera vez.'; return; }
+      misMsg = 'Sin conexión: se muestran los datos guardados.'; renderMis(); return;
+    }
+    misCargando = true; misMsg = ''; renderMis();
+    try {
+      var res = await postApi({ action: 'mispedidos', tecnico: n, pin: pin });
+      if (n !== nombreActual()) return;
+      if (res.ok) {
+        escribir(K_PIN + n, pin);
+        MIS = res.pedidos || []; misT = new Date().toISOString();
+        escribir(K_MIS + n, { t: misT, pedidos: MIS });
+        document.getElementById('misLogin').hidden = true;
+        document.getElementById('misPanel').hidden = false;
+      } else if (res.pinInvalido) {
+        try { localStorage.removeItem(K_PIN + n); localStorage.removeItem(K_MIS + n); } catch (e) {}
+        MIS = []; pedirPin((res.errores || []).join(' '));
+      } else {
+        misMsg = (res.errores || ['No se pudo actualizar.']).join(' ');
+      }
+    } catch (e) {
+      if (pinNuevo) document.getElementById('pinErr').textContent = 'No se pudo conectar. Probá de nuevo.';
+      else misMsg = 'No se pudo actualizar (conexión débil).';
+    } finally {
+      misCargando = false;
+      if (!document.getElementById('misPanel').hidden) renderMis();
+    }
+  }
+
+  function itemsLocales(n) {
+    var out = [];
+    leerCola().forEach(function (p) {
+      if (p.solicita !== n) return;
+      p.lineas.forEach(function (l) {
+        var d = new Date(p.creadoEn);
+        var dia = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        out.push({ local: true, material: l.material, cantidad: l.cantidad, unidad: l.unidad, servicio: l.servicio,
+          fecha: dia, fechaUso: l.fechaUso, estado: 'Sin enviar' });
+      });
+    });
+    return out;
+  }
+
+  function renderMis() {
+    var n = nombreActual();
+    var todos = itemsLocales(n).concat(MIS);
+    var selS = document.getElementById('fServicio');
+    var servSel = selS.value;
+    var servicios = [];
+    todos.forEach(function (x) { if (x.servicio && servicios.indexOf(x.servicio) < 0) servicios.push(x.servicio); });
+    servicios.sort(function (a, b) { return a.localeCompare(b, 'es'); });
+    if (servicios.indexOf(servSel) < 0) servSel = '';
+    selS.innerHTML = '<option value="">Todos</option>' + servicios.map(function (sv) {
+      return '<option' + (sv === servSel ? ' selected' : '') + '>' + esc(sv) + '</option>';
+    }).join('');
+
+    var est = document.getElementById('fEstado').value;
+    var cuenta = { pend: 0, entr: 0, otro: 0, local: 0 };
+    todos.forEach(function (x) {
+      if (servSel && x.servicio !== servSel) return;
+      cuenta[x.local ? 'local' : (GRUPO[x.estado] || 'pend')]++;
+    });
+    document.getElementById('misResumen').innerHTML =
+      '<span><b>' + cuenta.pend + '</b>Pendientes</span><span><b>' + cuenta.entr + '</b>Entregados</span>' +
+      (cuenta.otro ? '<span><b>' + cuenta.otro + '</b>No aprob./Devueltos</span>' : '') +
+      (cuenta.local ? '<span><b>' + cuenta.local + '</b>Sin enviar</span>' : '');
+
+    var vis = todos.filter(function (x) {
+      if (servSel && x.servicio !== servSel) return false;
+      var g = x.local ? 'local' : (GRUPO[x.estado] || 'pend');
+      return est === 'todos' || est === g;
+    });
+
+    document.getElementById('misLista').innerHTML = vis.length ? vis.map(function (x) {
+      return '<div class="item">' +
+        '<div class="det"><div class="mat">' + esc(x.material) + '</div>' +
+        '<div class="sub">' + esc(x.cantidad + ' ' + x.unidad) + (servSel ? '' : ' · ' + esc(x.servicio)) + '</div>' +
+        '<div class="sub">Pedido ' + esc(fechaDia(x.fecha)) + (x.fechaUso ? ' · Uso ' + esc(fechaDia(x.fechaUso)) : '') + '</div>' +
+        '</div><div class="der">' + chip(x.estado) + '</div></div>';
+    }).join('') : '<p class="ayuda" style="margin:0">No hay pedidos con estos filtros.</p>';
+
+    var act = misCargando ? 'Actualizando…' : (misT ? 'Actualizado ' + fechaCorta(misT) : '');
+    document.getElementById('misAct').textContent = misMsg ? misMsg + (act ? ' ' + act : '') : act;
   }
 
   // ---------- Pantalla de estado ----------
@@ -453,6 +662,23 @@
   document.getElementById('btnAgregar').addEventListener('click', agregarLinea);
   document.getElementById('btnGuardar').addEventListener('click', guardar);
   document.getElementById('btnSync').addEventListener('click', sincronizar);
+  document.getElementById('tabNuevo').addEventListener('click', function () { mostrarVista('nuevo'); });
+  document.getElementById('tabMis').addEventListener('click', function () { mostrarVista('mis'); });
+  document.getElementById('btnVerMis').addEventListener('click', function () {
+    var p = document.getElementById('pin').value.trim();
+    if (!p) { document.getElementById('pinErr').textContent = 'Ingresá tu PIN.'; return; }
+    cargarMis(p);
+  });
+  document.getElementById('pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') document.getElementById('btnVerMis').click(); });
+  document.getElementById('btnActualizar').addEventListener('click', function () { cargarMis(); });
+  document.getElementById('btnSalirPin').addEventListener('click', function () {
+    var n = nombreActual();
+    try { localStorage.removeItem(K_PIN + n); localStorage.removeItem(K_MIS + n); } catch (e) {}
+    MIS = []; pedirPin('');
+  });
+  document.getElementById('fServicio').addEventListener('change', renderMis);
+  document.getElementById('fEstado').addEventListener('change', renderMis);
+  document.getElementById('solicita').addEventListener('change', function () { if (vistaMisAbierta()) abrirMis(); });
 </script>
 </body>
 </html>
