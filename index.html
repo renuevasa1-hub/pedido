@@ -64,6 +64,12 @@
     .resumen b { font-size: 18px; display: block; color: #1f4e79; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+    .aviso { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+    .aviso button { flex: 1; min-width: 150px; text-align: left; font-weight: bold; padding: 12px 14px; border-radius: 10px; }
+    .av-prep { background: #6FF0C2; color: #00382A; }
+    .av-sin { background: #FF4467; color: #3D0010; }
+    .badge { display: inline-block; min-width: 22px; padding: 1px 7px; margin-left: 6px; border-radius: 999px; background: #FF4467; color: #fff; font-size: 13px; }
+    .resumen span.destacado { outline: 2px solid currentColor; }
     #cargando { text-align: center; padding: 40px; color: #5b6878; }
   </style>
 </head>
@@ -84,9 +90,11 @@
       <select id="solicita"><option value="">— Elegí tu nombre —</option></select>
     </div>
 
+    <div class="aviso" id="avisoMis" hidden></div>
+
     <div class="tabs">
       <button type="button" class="tab on" id="tabNuevo">Nuevo pedido</button>
-      <button type="button" class="tab" id="tabMis">Mis pedidos</button>
+      <button type="button" class="tab" id="tabMis">Mis pedidos<span class="badge" id="badgeMis" hidden></span></button>
     </div>
 
     <div id="vistaNuevo">
@@ -126,6 +134,8 @@
               <select id="fEstado">
                 <option value="todos">Todos</option>
                 <option value="pend">Pendientes</option>
+                <option value="prep">Preparados (para retirar)</option>
+                <option value="sinst">Sin stock</option>
                 <option value="entr">Entregados</option>
                 <option value="otro">No aprobados / Devueltos</option>
                 <option value="local">Sin enviar</option>
@@ -458,6 +468,7 @@
       }
       if (enviados) mostrar('ok', '✔ ' + enviados + ' pedido(s) enviado(s) a la planilla.');
       if (enviados && vistaMisAbierta() && !document.getElementById('misPanel').hidden) cargarMis();
+      if (!vistaMisAbierta()) actualizarAvisoEnFondo();
     } finally {
       sincronizando = false;
       renderEstado();
@@ -487,7 +498,7 @@
   // ---------- Mis pedidos ----------
   var K_PIN = 'pm_pin_', K_MIS = 'pm_mis_';
   var MIS = [], misT = '', misCargando = false, misMsg = '';
-  var GRUPO = { '': 'pend', 'En proceso': 'pend', 'Preparado': 'pend', 'Sin STOCK': 'pend',
+  var GRUPO = { '': 'pend', 'En proceso': 'pend', 'Preparado': 'prep', 'Sin STOCK': 'sinst',
     'Entregado': 'entr', 'ENTREGA PARCIAL': 'entr', 'NO APROBADO': 'otro', 'DEVUELTO': 'otro' };
   var COLOR = { '': ['#e3e8ee', '#3b4652'], 'En proceso': ['#FFE08A', '#5C4300'], 'Preparado': ['#6FF0C2', '#00382A'],
     'Entregado': ['#3FDD5A', '#002B0A'], 'Sin STOCK': ['#FF4467', '#3D0010'], 'NO APROBADO': ['#EFA8F7', '#3A0045'],
@@ -525,6 +536,41 @@
     cargarMis();
   }
 
+  // Aviso arriba de todo: materiales Preparados y Sin stock (de todos los servicios)
+  function renderAviso() {
+    var n = nombreActual();
+    var lista = (n && leer(K_PIN + n, '')) ? (leer(K_MIS + n, null) || { pedidos: [] }).pedidos : [];
+    var prep = lista.filter(function (x) { return x.estado === 'Preparado'; }).length;
+    var sin = lista.filter(function (x) { return x.estado === 'Sin STOCK'; }).length;
+    var box = document.getElementById('avisoMis');
+    box.innerHTML =
+      (prep ? '<button type="button" class="av-prep" data-f="prep">📦 ' + prep + (prep === 1 ? ' material preparado' : ' materiales preparados') + ' para retirar</button>' : '') +
+      (sin ? '<button type="button" class="av-sin" data-f="sinst">⚠️ ' + sin + (sin === 1 ? ' material sin stock' : ' materiales sin stock') + '</button>' : '');
+    box.hidden = !(prep || sin);
+    box.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        mostrarVista('mis');
+        document.getElementById('fServicio').value = '';
+        document.getElementById('fEstado').value = b.dataset.f;
+        renderMis();
+      });
+    });
+    var badge = document.getElementById('badgeMis');
+    badge.textContent = prep + sin;
+    badge.hidden = !(prep + sin);
+  }
+
+  // Al abrir la app con señal, actualiza Mis pedidos en segundo plano (si el técnico ya puso su PIN)
+  function actualizarAvisoEnFondo() {
+    var n = nombreActual();
+    renderAviso();
+    if (n && leer(K_PIN + n, '') && navigator.onLine && !vistaMisAbierta()) {
+      var guardado = leer(K_MIS + n, null);
+      if (guardado) { MIS = guardado.pedidos || []; misT = guardado.t || ''; }
+      cargarMis();
+    }
+  }
+
   function pedirPin(error) {
     document.getElementById('misPanel').hidden = true;
     document.getElementById('misLogin').hidden = false;
@@ -558,11 +604,14 @@
         escribir(K_PIN + n, pin);
         MIS = res.pedidos || []; misT = new Date().toISOString();
         escribir(K_MIS + n, { t: misT, pedidos: MIS });
-        document.getElementById('misLogin').hidden = true;
-        document.getElementById('misPanel').hidden = false;
+        if (vistaMisAbierta()) {
+          document.getElementById('misLogin').hidden = true;
+          document.getElementById('misPanel').hidden = false;
+        }
       } else if (res.pinInvalido) {
         try { localStorage.removeItem(K_PIN + n); localStorage.removeItem(K_MIS + n); } catch (e) {}
-        MIS = []; pedirPin((res.errores || []).join(' '));
+        MIS = [];
+        if (vistaMisAbierta()) pedirPin((res.errores || []).join(' '));
       } else {
         misMsg = (res.errores || ['No se pudo actualizar.']).join(' ');
       }
@@ -571,7 +620,8 @@
       else misMsg = 'No se pudo actualizar (conexión débil).';
     } finally {
       misCargando = false;
-      if (!document.getElementById('misPanel').hidden) renderMis();
+      if (vistaMisAbierta() && !document.getElementById('misPanel').hidden) renderMis();
+      renderAviso();
     }
   }
 
@@ -603,13 +653,16 @@
     }).join('');
 
     var est = document.getElementById('fEstado').value;
-    var cuenta = { pend: 0, entr: 0, otro: 0, local: 0 };
+    var cuenta = { pend: 0, prep: 0, sinst: 0, entr: 0, otro: 0, local: 0 };
     todos.forEach(function (x) {
       if (servSel && x.servicio !== servSel) return;
       cuenta[x.local ? 'local' : (GRUPO[x.estado] || 'pend')]++;
     });
     document.getElementById('misResumen').innerHTML =
-      '<span><b>' + cuenta.pend + '</b>Pendientes</span><span><b>' + cuenta.entr + '</b>Entregados</span>' +
+      '<span><b>' + cuenta.pend + '</b>Pendientes</span>' +
+      '<span class="av-prep' + (cuenta.prep ? ' destacado' : '') + '"><b style="color:inherit">' + cuenta.prep + '</b>Preparados</span>' +
+      '<span class="av-sin' + (cuenta.sinst ? ' destacado' : '') + '"><b style="color:inherit">' + cuenta.sinst + '</b>Sin stock</span>' +
+      '<span><b>' + cuenta.entr + '</b>Entregados</span>' +
       (cuenta.otro ? '<span><b>' + cuenta.otro + '</b>No aprob./Devueltos</span>' : '') +
       (cuenta.local ? '<span><b>' + cuenta.local + '</b>Sin enviar</span>' : '');
 
@@ -674,11 +727,13 @@
   document.getElementById('btnSalirPin').addEventListener('click', function () {
     var n = nombreActual();
     try { localStorage.removeItem(K_PIN + n); localStorage.removeItem(K_MIS + n); } catch (e) {}
-    MIS = []; pedirPin('');
+    MIS = []; pedirPin(''); renderAviso();
   });
   document.getElementById('fServicio').addEventListener('change', renderMis);
   document.getElementById('fEstado').addEventListener('change', renderMis);
-  document.getElementById('solicita').addEventListener('change', function () { if (vistaMisAbierta()) abrirMis(); });
+  document.getElementById('solicita').addEventListener('change', function () {
+    if (vistaMisAbierta()) abrirMis(); else actualizarAvisoEnFondo();
+  });
 </script>
 </body>
 </html>

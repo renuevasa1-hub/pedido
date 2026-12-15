@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra sin conexión.
 // Con señal siempre busca la versión más nueva de la página; sin señal usa la guardada.
-const CACHE = 'pedidos-materiales-v5';
+const CACHE = 'pedidos-materiales-v6';
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icono-renueva-192.png', './icono-renueva-512.png'];
 
 self.addEventListener('install', (e) => {
