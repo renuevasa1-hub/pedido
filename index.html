@@ -227,17 +227,24 @@
     if (formListo) return;
     formListo = true;
     var sel = document.getElementById('solicita');
-    DATOS.tecnicos.forEach(function (t) {
-      var o = document.createElement('option'); o.value = t; o.textContent = t; sel.appendChild(o);
-    });
-    var g = leer(K_NOMBRE, '');
-    if (g && DATOS.tecnicos.indexOf(g) >= 0) sel.value = g;
+    poblarTecnicos();
     sel.addEventListener('change', function () { escribir(K_NOMBRE, sel.value); });
 
     agregarLinea();
     document.getElementById('cargando').style.display = 'none';
     document.getElementById('app').style.display = 'block';
     if (location.hash === '#mis') setTimeout(function () { mostrarVista('mis'); }, 0);
+  }
+
+  // Arma (o vuelve a armar) la lista de técnicos con lo último descargado de la planilla
+  function poblarTecnicos() {
+    var sel = document.getElementById('solicita');
+    var actual = sel.value || leer(K_NOMBRE, '');
+    sel.innerHTML = '<option value="">— Elegí tu nombre —</option>';
+    DATOS.tecnicos.forEach(function (t) {
+      var o = document.createElement('option'); o.value = t; o.textContent = t; sel.appendChild(o);
+    });
+    if (actual && DATOS.tecnicos.indexOf(actual) >= 0) sel.value = actual;
   }
 
   // ---------- Líneas ----------
@@ -446,7 +453,7 @@
         if (d.ok) {
           DATOS = { tecnicos: d.tecnicos, unidades: d.unidades, maxLineas: d.maxLineas, pushKey: d.pushKey || '' };
           escribir(K_DATOS, DATOS);
-          armarFormulario();
+          if (formListo) poblarTecnicos(); else armarFormulario();
         }
       } catch (e) { /* sin conexión real: se sigue con lo guardado */ }
 
